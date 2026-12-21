@@ -8,10 +8,12 @@ gradle = root / "build.gradle.kts"
 g = gradle.read_text().replace("minSdk = 21", '''minSdk = 24
         applicationId = "com.gatevpn.client"
         ndk { abiFilters.add("arm64-v8a") }''').replace("isEnable = true","isEnable = false").replace("isUniversalApk = true","isUniversalApk = false")
-g = g.replace('implementation(libs.androidx.annotation)', '''implementation(libs.androidx.annotation)
-    implementation("com.wireguard.android:tunnel:1.0.20230706")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")''').replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true')
 gradle.write_text(g)
+# Bionic provides basename since API 23. Disable OpenVPN's compatibility shim.
+config = src/"main/cpp/openvpn-config/config.h"
+config.write_text("#define HAVE_BASENAME 1\n" + config.read_text())
+service=src/"main/java/de/blinkt/openvpn/core/OpenVPNService.java"
+service.write_text(service.read_text().replace('getPackageName() + ".activities.MainActivity"', '"de.blinkt.openvpn.GateActivity"'))
 ns='http://schemas.android.com/apk/res/android'
 ET.register_namespace("android",ns)
 ET.register_namespace("tools","http://schemas.android.com/tools")

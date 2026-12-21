@@ -19,21 +19,21 @@ final class Catalog {
     final String date;
     static final class Node {
         final String ip,name,proto,config;
-        final double speed;
+        final int port;
         Node(JSONObject j) throws Exception {
             ip=j.getString("ip");
             if(!ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))throw new IOException();
             InetAddress addr=InetAddress.getByName(ip);
             if(addr.isLoopbackAddress()||addr.isSiteLocalAddress()||addr.isMulticastAddress()||addr.isLinkLocalAddress()||addr.isAnyLocalAddress())throw new IOException();
             name=j.getString("country").replaceAll("[^A-Za-z .()-]","")+"   ·   "+ip;
-            speed=j.getLong("speed")/1e6;
+            
             String b=j.getString("config_base64");
             if(b.length()>140000)throw new IOException();
             String raw=new String(Base64.decode(b,Base64.DEFAULT),StandardCharsets.US_ASCII).replace("\r","");
             Matcher r=Pattern.compile("(?m)^remote +"+Pattern.quote(ip)+" +(\\d{1,5}) *$").matcher(raw);
             Matcher t=Pattern.compile("(?m)^proto +(tcp(?:-client)?|udp) *$").matcher(raw);
             if(!r.find()||!t.find())throw new IOException();
-            int port=Integer.parseInt(r.group(1));
+            port=Integer.parseInt(r.group(1));
             if(port<1||port>65535)throw new IOException();
             proto=t.group(1).startsWith("tcp")?"TCP":"UDP";
             // Reconstruct rather than executing arbitrary directives from the feed.

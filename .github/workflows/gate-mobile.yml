@@ -48,7 +48,7 @@ jobs:
           cp "$apk" GateVPN-arm64.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose GateVPN-arm64.apk
           unzip -Z1 GateVPN-arm64.apk | grep -E 'lib/arm64-v8a/lib(ovpnexec|openvpn).*so'
-          unzip -Z1 GateVPN-arm64.apk | grep 'lib/arm64-v8a/libwg-go.so'
+          if unzip -Z1 GateVPN-arm64.apk | grep -q 'libwg-go.so'; then exit 1; fi
           sha256sum GateVPN-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
