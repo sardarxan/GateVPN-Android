@@ -34,7 +34,9 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
     ArrayList<Catalog.Node> queue=new ArrayList<>();
     boolean active,ready,visible,attempt,waiting,loading;
     int mode=0;
-    long since,bytesAt;
+    long since,bytesAt,nextRefresh;
+    int wgPending;
+    boolean wgStarted;
     String filter="";
     int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     GradientDrawable glass(int a,int b,int radius){
@@ -49,7 +51,7 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
     }
     TextView card(String text){
         TextView t=label(text,16,Color.WHITE,62,10);
-        t.setBackground(glass(0x24ffffff,0x0affffff,21));return t;
+        t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x2672f1d2),glass(0x24ffffff,0x0affffff,21),null));return t;
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -59,14 +61,15 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
         scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xff144557,0xff0a1729,0xff201c40}));
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER_HORIZONTAL);page.setPadding(dp(22),dp(26),dp(22),dp(24));
+        page.setGravity(Gravity.CENTER);page.setPadding(dp(22),dp(26),dp(22),dp(24));
         scroll.addView(page);setContentView(scroll);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         scroll.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(0,i.getSystemWindowInsetTop(),0,i.getSystemWindowInsetBottom());return i;});
         title=label("G A T E   /   VPN",20,Color.WHITE,38,0);title.setTypeface(Typeface.DEFAULT_BOLD);
         status=label("آماده‌سازی",15,muted,48,4);
         button=label("START",25,0xff05222b,164,10);
-        button.getLayoutParams().width=dp(164);button.setElevation(dp(9));button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.getLayoutParams().width=dp(164);button.setElevation(dp(9));button.setLetterSpacing(0.06f);button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setOnClickListener(v->{if(active)stop();else begin();});
         clock=label("00:00:00",18,Color.WHITE,38,16);clock.setTypeface(Typeface.MONOSPACE);
         rate=label("↓  —      ↑  —",14,mint,36,0);
@@ -75,10 +78,15 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
         info=label("دریافت فهرست…",13,muted,56,6);info.setOnClickListener(v->refresh(true));
         label("سرورها داوطلبانه‌اند و ممکن است ترافیک را ثبت کنند. برای اطلاعات حساس از این سرویس استفاده نکنید.",13,muted,0,6);
         label("درباره و مجوزها",14,mint,48,6).setOnClickListener(v->about());
-        if(wg.getState(tunnel)==Tunnel.State.UP){mode=1;active=true;}
+        if(wg.getState(tunnel)==Tunnel.State.UP){mode=1;active=true;wgStarted=true;}
         if(Build.VERSION.SDK_INT>=33 && Ike.running(this)){mode=2;active=true;}
         if(VpnStatus.isVPNActive() && mode==0)active=true;
         paint();refresh(false);
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0&&
+           !getPreferences(0).getBoolean("asked",false)){
+            getPreferences(0).edit().putBoolean("asked",true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},88);
+        }
     }
     void about(){
         try{
@@ -90,6 +98,7 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
     void note(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     void refresh(boolean online){
         if(loading)return;loading=true;
+        if(online)nextRefresh=SystemClock.elapsedRealtime()+3600000;
         network.execute(()->{
             Catalog found=null;
             try{found=Catalog.load(getApplicationContext(),online);}catch(Exception ignored){}
@@ -99,7 +108,7 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
                 if(next!=null){
                     catalog=next;
                     info.setText("↻   "+catalog.nodes.size()+" سرور   ·   "+catalog.date+" UTC"+(online?"":"   ·   ذخیره‌شده"));
-                    if(selected!=null&&!active){
+                    if(selected!=null){
                         Catalog.Node old=selected;selected=null;
                         for(Catalog.Node n:catalog.nodes)if(n.ip.equals(old.ip)&&n.proto.equals(old.proto))selected=n;
                     }
@@ -114,7 +123,9 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
         choice.setText(mode==1?(local==null?"انتخاب فایل WireGuard  ‎.conf":"فایل شخصی  ·  تغییر فایل"):mode==2?"تنظیم اتصال شخصی با PSK":
           active&&current!=null?current.name:selected==null?"انتخاب هوشمند سرور     ⌄":selected.name);
         button.setText(active?"STOP":"START");button.setEnabled(!waiting&&(active||mode!=0||catalog!=null));
-        button.setBackground(active?glass(0xffffddd4,0xfff19893,100):glass(0xffc6fff5,0xff42ddba,100));
+        GradientDrawable core=active?glass(0xffffddd4,0xfff19893,100):glass(0xffc6fff5,0xff42ddba,100);
+        LayerDrawable layers=new LayerDrawable(new Drawable[]{glass(0x31ffffff,0x0affffff,100),core});
+        layers.setLayerInset(1,dp(9),dp(9),dp(9),dp(9));button.setBackground(layers);
         button.setAlpha(button.isEnabled()?1f:0.5f);
         status.setText(ready?"متصل":active?"در حال برقراری تونل…":waiting?"در انتظار مجوز":"قطع");
         status.setTextColor(ready?mint:muted);
@@ -145,6 +156,7 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
         if(mode==1&&local==null){pick();return;}
         queue.clear();
         if(mode==0){
+            if(catalog==null)return;
             if(selected!=null)queue.add(selected);
             else for(Catalog.Node n:catalog.nodes)if((filter.isEmpty()||filter.equals(n.proto))&&queue.size()<5)queue.add(n);
             if(queue.isEmpty()){note("در فهرست فعلی سرور سازگار وجود ندارد");return;}
@@ -172,8 +184,9 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
     void launch(){
         active=true;ready=false;attempt=false;paint();
         if(mode==1){
+            wgStarted=false;wgPending=0;
             worker.execute(()->{
-                try{wg.setState(tunnel,Tunnel.State.UP,local);}
+                try{wg.setState(tunnel,Tunnel.State.UP,local);ui.post(()->wgStarted=true);}
                 catch(Exception e){ui.post(()->end("اتصال WireGuard ناموفق بود"));}
             });return;
         }
@@ -183,7 +196,7 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
             VpnProfile profile=current.profile();
             ProfileManager.setTemporaryProfile(this,profile);
             VPNLaunchHelper.startOpenVpn(profile,this,"GateVPN",true);
-            ui.postDelayed(timeout,25000);
+            ui.removeCallbacks(timeout);ui.postDelayed(timeout,25000);
         }catch(Exception e){launch();}
     }
     final Runnable timeout=()->{if(active&&!ready&&mode==0)retry();};
@@ -255,10 +268,12 @@ public final class GateActivity extends Activity implements VpnStatus.StateListe
     final Runnable tick=new Runnable(){
         public void run(){
             if(!visible)return;
+            if(nextRefresh!=0&&SystemClock.elapsedRealtime()>=nextRefresh)refresh(true);
+            if(active&&mode==1&&wgStarted&&wg.getState(tunnel)==Tunnel.State.DOWN)end("تونل WireGuard قطع شد");
             if(active&&mode==1&&wg.getState(tunnel)==Tunnel.State.UP){
                 Statistics s=wg.getStatistics(tunnel);
                 if(s.totalRx()>0)connected();
-                else status.setText("تونل فعال است؛ منتظر پاسخ همتا");
+                else status.setText(++wgPending>30?"پاسخی دریافت نشد؛ مسیر و کلید را بررسی کنید":"تونل فعال است؛ منتظر پاسخ همتا");
                 rate.setText(String.format(Locale.US,"↓ %.2f     ↑ %.2f  MB",s.totalRx()/1e6,s.totalTx()/1e6));
             }
             if(active&&mode==2)Ike.poll(GateActivity.this);
